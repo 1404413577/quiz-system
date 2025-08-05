@@ -212,9 +212,16 @@ function togglePreview() {
 function updateContent() {
   if (uploadedFile.value) {
     uploadedFile.value.content = editableContent.value
-    uploadedFile.value.wordCount = fileParserService.countWords(editableContent.value)
+    uploadedFile.value.wordCount = countWords(editableContent.value)
     emit('content-updated', editableContent.value)
   }
+}
+
+// 本地字数统计方法
+function countWords(content: string): number {
+  const chineseChars = (content.match(/[\u4e00-\u9fa5]/g) || []).length
+  const englishWords = (content.match(/[a-zA-Z]+/g) || []).length
+  return chineseChars + englishWords
 }
 
 function formatFileSize(bytes: number): string {

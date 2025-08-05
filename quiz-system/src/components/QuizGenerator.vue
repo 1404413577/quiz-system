@@ -8,12 +8,38 @@
     <div class="generator-form">
       <div class="form-group">
         <label for="topic">主题或内容：</label>
-        <textarea
-          id="topic"
-          v-model="currentTopic"
-          placeholder="请输入要生成题目的主题或相关内容..."
-          rows="3"
-        ></textarea>
+
+        <!-- 内容来源选择 -->
+        <div class="content-source-selector">
+          <label class="source-option">
+            <input type="radio" v-model="contentSource" value="manual" @change="switchContentSource" />
+            <span>手动输入</span>
+          </label>
+          <label class="source-option">
+            <input type="radio" v-model="contentSource" value="file" @change="switchContentSource" />
+            <span>文件导入</span>
+          </label>
+        </div>
+
+        <!-- 手动输入 -->
+        <div v-if="contentSource === 'manual'" class="manual-input">
+          <textarea
+            id="topic"
+            v-model="currentTopic"
+            placeholder="请输入要生成题目的主题或相关内容..."
+            rows="3"
+          ></textarea>
+        </div>
+
+        <!-- 文件导入 -->
+        <div v-if="contentSource === 'file'" class="file-input">
+          <FileUploader
+            v-model="uploadedFile"
+            @file-uploaded="handleFileUploaded"
+            @file-removed="handleFileRemoved"
+            @content-updated="handleContentUpdated"
+          />
+        </div>
       </div>
 
       <!-- 生成模式选择 -->
@@ -257,7 +283,9 @@ import { useQuizStore } from '@/stores/counter'
 import { questionService } from '@/services/questionService'
 import { ollamaService } from '@/services/ollamaService'
 import { geminiService } from '@/services/geminiService'
+import FileUploader from './FileUploader.vue'
 import type { Question, QuestionType, QuestionGenerationRequest, Quiz, MixedQuestionGenerationRequest, QuestionTypeConfig } from '@/types/quiz'
+import type { ParsedFileContent } from '@/services/fileParserService'
 
 const router = useRouter()
 const quizStore = useQuizStore()
@@ -272,6 +300,8 @@ const totalQuestionCount = ref(0)
 const aiService = ref<'gemini' | 'ollama'>('gemini')
 const selectedModel = ref('qwen2.5:7b')
 const showCountWarning = ref(false)
+const contentSource = ref<'manual' | 'file'>('manual')
+const uploadedFile = ref<ParsedFileContent | null>(null)
 
 // 单一题型表单
 const form = ref<QuestionGenerationRequest>({
@@ -298,11 +328,17 @@ const mixedForm = ref<MixedQuestionGenerationRequest>({
 
 // 计算属性
 const canGenerate = computed(() => {
+  // 检查是否有内容（手动输入或文件上传）
+  const hasContent = contentSource.value === 'file'
+    ? uploadedFile.value !== null
+    : (generationMode.value === 'single'
+        ? form.value.topic.trim() !== ''
+        : mixedForm.value.topic.trim() !== '')
+
   if (generationMode.value === 'single') {
-    return form.value.topic.trim() !== ''
+    return hasContent
   } else {
-    return mixedForm.value.topic.trim() !== '' &&
-           mixedForm.value.questionTypes.some(config => config.enabled)
+    return hasContent && mixedForm.value.questionTypes.some((config: any) => config.enabled)
   }
 })
 
@@ -340,6 +376,52 @@ function switchModel() {
   if (aiService.value === 'ollama') {
     ollamaService.setModel(selectedModel.value)
     checkConnection()
+  }
+}
+
+// 切换内容来源
+function switchContentSource() {
+  if (contentSource.value === 'manual') {
+    uploadedFile.value = null
+  } else {
+    // 切换到文件模式时，清空手动输入的内容
+    if (generationMode.value === 'single') {
+      form.value.topic = ''
+    } else {
+      mixedForm.value.topic = ''
+    }
+  }
+}
+
+// 处理文件上传
+function handleFileUploaded(file: ParsedFileContent) {
+  uploadedFile.value = file
+  // 将文件内容设置为主题
+  const content = `基于以下文档内容生成题目：\n\n${file.content}`
+  if (generationMode.value === 'single') {
+    form.value.topic = content
+  } else {
+    mixedForm.value.topic = content
+  }
+}
+
+// 处理文件移除
+function handleFileRemoved() {
+  uploadedFile.value = null
+  if (generationMode.value === 'single') {
+    form.value.topic = ''
+  } else {
+    mixedForm.value.topic = ''
+  }
+}
+
+// 处理文件内容更新
+function handleContentUpdated(content: string) {
+  const updatedContent = `基于以下文档内容生成题目：\n\n${content}`
+  if (generationMode.value === 'single') {
+    form.value.topic = updatedContent
+  } else {
+    mixedForm.value.topic = updatedContent
   }
 }
 
@@ -547,6 +629,43 @@ onMounted(() => {
 
 .form-group {
   margin-bottom: 20px;
+}
+
+.content-source-selector {
+  display: flex;
+  gap: 20px;
+  margin: 10px 0 15px 0;
+}
+
+.source-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 8px 12px;
+  border: 2px solid #e9ecef;
+  border-radius: 6px;
+  transition: all 0.3s;
+  font-weight: normal;
+}
+
+.source-option:hover {
+  border-color: #3498db;
+  background: #f8f9fa;
+}
+
+.source-option input[type="radio"] {
+  margin: 0;
+}
+
+.source-option input[type="radio"]:checked + span {
+  color: #3498db;
+  font-weight: 600;
+}
+
+.manual-input,
+.file-input {
+  margin-top: 10px;
 }
 
 .form-row {

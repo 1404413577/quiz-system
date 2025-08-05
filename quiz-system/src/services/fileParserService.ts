@@ -1,8 +1,6 @@
 import mammoth from 'mammoth'
-import * as pdfjsLib from 'pdfjs-dist'
 
-// 设置 PDF.js worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`
+// PDF.js 将在需要时动态导入
 
 export interface ParsedFileContent {
   fileName: string
@@ -18,7 +16,6 @@ export class FileParserService {
   private supportedTypes = [
     'text/plain',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/pdf',
     'text/markdown'
   ]
 
@@ -30,7 +27,7 @@ export class FileParserService {
 
   // 获取支持的文件扩展名
   getSupportedExtensions(): string[] {
-    return ['.txt', '.docx', '.pdf', '.md']
+    return ['.txt', '.docx', '.md']
   }
 
   // 解析文件内容
@@ -50,9 +47,6 @@ export class FileParserService {
           break
         case 'docx':
           content = await this.parseDocxFile(file)
-          break
-        case 'pdf':
-          content = await this.parsePdfFile(file)
           break
         default:
           throw new Error(`不支持的文件类型: ${fileType}`)
@@ -100,24 +94,7 @@ export class FileParserService {
     return result.value
   }
 
-  // 解析 PDF 文件
-  private async parsePdfFile(file: File): Promise<string> {
-    const arrayBuffer = await file.arrayBuffer()
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise
-    
-    let fullText = ''
-    
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i)
-      const textContent = await page.getTextContent()
-      const pageText = textContent.items
-        .map((item: any) => item.str)
-        .join(' ')
-      fullText += pageText + '\n'
-    }
-    
-    return fullText
-  }
+
 
   // 清理文本内容
   private cleanContent(content: string): string {
