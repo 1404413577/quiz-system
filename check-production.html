@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>生产环境配置检查</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .check-item {
+            margin: 15px 0;
+            padding: 15px;
+            border-radius: 5px;
+            border-left: 4px solid #3498db;
+            background: #f8f9fa;
+        }
+        .check-item.success {
+            border-left-color: #27ae60;
+            background: #d5f4e6;
+        }
+        .check-item.warning {
+            border-left-color: #f39c12;
+            background: #fef9e7;
+        }
+        .check-item.error {
+            border-left-color: #e74c3c;
+            background: #fdf2f2;
+        }
+        .status {
+            font-weight: bold;
+            margin-right: 10px;
+        }
+        .success .status { color: #27ae60; }
+        .warning .status { color: #f39c12; }
+        .error .status { color: #e74c3c; }
+        .config-info {
+            margin-top: 20px;
+            padding: 15px;
+            background: #e8f4fd;
+            border-radius: 5px;
+            border: 1px solid #bee5eb;
+        }
+        .button {
+            background: #3498db;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .button:hover {
+            background: #2980b9;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 智能测验系统 - 生产环境配置检查</h1>
+        
+        <div id="checks">
+            <!-- 检查结果将在这里显示 -->
+        </div>
+        
+        <div class="config-info">
+            <h3>📋 当前配置信息</h3>
+            <div id="config-details"></div>
+        </div>
+        
+        <div style="text-align: center; margin-top: 20px;">
+            <button class="button" onclick="runChecks()">🔄 重新检查</button>
+            <button class="button" onclick="showHelp()">❓ 帮助</button>
+        </div>
+        
+        <div id="help" style="display: none; margin-top: 20px;">
+            <h3>🆘 常见问题解决</h3>
+            <ul>
+                <li><strong>环境变量未加载</strong>：确保 .env 文件在构建时被正确处理</li>
+                <li><strong>API 连接失败</strong>：检查 API Key 是否正确设置</li>
+                <li><strong>路由404错误</strong>：确保服务器配置了正确的重写规则</li>
+                <li><strong>静态资源加载失败</strong>：检查文件路径和 MIME 类型配置</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // 模拟环境变量检查（实际项目中这些值会在构建时注入）
+        const config = {
+            VITE_GEMINI_API_KEY: import.meta?.env?.VITE_GEMINI_API_KEY || '',
+            VITE_GEMINI_BASE_URL: import.meta?.env?.VITE_GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta',
+            VITE_GEMINI_MODEL: import.meta?.env?.VITE_GEMINI_MODEL || 'gemini-2.5-flash',
+            VITE_OLLAMA_BASE_URL: import.meta?.env?.VITE_OLLAMA_BASE_URL || 'http://localhost:11434',
+            VITE_OLLAMA_DEFAULT_MODEL: import.meta?.env?.VITE_OLLAMA_DEFAULT_MODEL || 'qwen2.5:7b',
+            VITE_APP_TITLE: import.meta?.env?.VITE_APP_TITLE || '智能测验系统',
+            VITE_DEBUG: import.meta?.env?.VITE_DEBUG || 'false'
+        };
+
+        function createCheckItem(title, status, message, type = 'info') {
+            const statusText = {
+                'success': '✅ 正常',
+                'warning': '⚠️ 警告',
+                'error': '❌ 错误',
+                'info': 'ℹ️ 信息'
+            };
+
+            return `
+                <div class="check-item ${type}">
+                    <span class="status">${statusText[type]}</span>
+                    <strong>${title}</strong><br>
+                    ${message}
+                </div>
+            `;
+        }
+
+        function runChecks() {
+            const checksContainer = document.getElementById('checks');
+            const configContainer = document.getElementById('config-details');
+            let html = '';
+
+            // 检查环境变量
+            if (config.VITE_GEMINI_API_KEY) {
+                html += createCheckItem(
+                    'Gemini API Key',
+                    'configured',
+                    `API Key 已配置 (${config.VITE_GEMINI_API_KEY.substring(0, 10)}...)`,
+                    'success'
+                );
+            } else {
+                html += createCheckItem(
+                    'Gemini API Key',
+                    'missing',
+                    'API Key 未配置，Gemini 服务将不可用',
+                    'warning'
+                );
+            }
+
+            // 检查 Ollama 配置
+            html += createCheckItem(
+                'Ollama 配置',
+                'configured',
+                `服务地址: ${config.VITE_OLLAMA_BASE_URL}<br>默认模型: ${config.VITE_OLLAMA_DEFAULT_MODEL}`,
+                'success'
+            );
+
+            // 检查应用配置
+            html += createCheckItem(
+                '应用配置',
+                'configured',
+                `标题: ${config.VITE_APP_TITLE}<br>调试模式: ${config.VITE_DEBUG}`,
+                'success'
+            );
+
+            // 检查当前 URL
+            const currentUrl = window.location.href;
+            if (currentUrl.includes('localhost') || currentUrl.includes('127.0.0.1')) {
+                html += createCheckItem(
+                    '部署环境',
+                    'local',
+                    '当前运行在本地环境',
+                    'info'
+                );
+            } else {
+                html += createCheckItem(
+                    '部署环境',
+                    'production',
+                    '当前运行在生产环境',
+                    'success'
+                );
+            }
+
+            // 检查路由模式
+            if (window.history && window.history.pushState) {
+                html += createCheckItem(
+                    'History API',
+                    'supported',
+                    '浏览器支持 History API，Vue Router history 模式可正常工作',
+                    'success'
+                );
+            } else {
+                html += createCheckItem(
+                    'History API',
+                    'not-supported',
+                    '浏览器不支持 History API，建议升级浏览器',
+                    'warning'
+                );
+            }
+
+            checksContainer.innerHTML = html;
+
+            // 显示配置详情
+            configContainer.innerHTML = `
+                <pre>${JSON.stringify(config, null, 2)}</pre>
+            `;
+        }
+
+        function showHelp() {
+            const helpDiv = document.getElementById('help');
+            helpDiv.style.display = helpDiv.style.display === 'none' ? 'block' : 'none';
+        }
+
+        // 页面加载时自动运行检查
+        document.addEventListener('DOMContentLoaded', runChecks);
+    </script>
+</body>
+</html>

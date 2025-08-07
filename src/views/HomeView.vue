@@ -3,12 +3,13 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuizStore } from '@/stores/counter'
 import { ollamaService } from '@/services/ollamaService'
+import type { Quiz } from '@/types/quiz'
 
 const router = useRouter()
 const quizStore = useQuizStore()
 
 const isConnected = ref(false)
-const recentQuizzes = ref<any[]>([])
+const recentQuizzes = ref<Quiz[]>([])
 
 async function checkOllamaConnection() {
   isConnected.value = await ollamaService.checkConnection()

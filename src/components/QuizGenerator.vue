@@ -209,14 +209,44 @@
       {{ getConnectionStatusText() }}
     </div>
 
-    <!-- 生成进度 -->
+    <!-- 错误消息 -->
+    <div v-if="errorMessage" class="error-message">
+      <span class="error-icon">⚠️</span>
+      {{ errorMessage }}
+      <button @click="errorMessage = ''" class="close-error">✕</button>
+    </div>
+
+    <!-- 生成进度（优化版） -->
     <div v-if="isGenerating" class="generation-progress">
       <div class="progress-header">
-        <h3>正在生成题目...</h3>
-        <div class="spinner"></div>
+        <h3>🤖 AI正在生成题目...</h3>
+        <div class="loading-container">
+          <div class="loading-spinner"></div>
+          <div class="loading-dots">
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+        </div>
       </div>
       <div class="progress-content">
-        <pre>{{ generationText }}</pre>
+        <div class="progress-stats">
+          <div class="stat-item">
+            <span class="stat-label">目标数量:</span>
+            <span class="stat-value">{{ getCurrentTargetCount() }}道</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">当前模式:</span>
+            <span class="stat-value">{{ generationMode === 'single' ? '单一题型' : '混合题型' }}</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">AI服务:</span>
+            <span class="stat-value">{{ aiService === 'gemini' ? 'Gemini API' : 'Ollama' }}</span>
+          </div>
+        </div>
+        <div class="generation-text">
+          <pre>{{ generationText || '正在连接AI服务...' }}</pre>
+        </div>
       </div>
     </div>
 
@@ -277,45 +307,47 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuizStore } from '@/stores/counter'
 import { questionService } from '@/services/questionService'
 import { ollamaService } from '@/services/ollamaService'
 import { geminiService } from '@/services/geminiService'
 import FileUploader from './FileUploader.vue'
+import { appConfig, isServiceAvailable } from '@/config/env'
 import type { Question, QuestionType, QuestionGenerationRequest, Quiz, MixedQuestionGenerationRequest, QuestionTypeConfig } from '@/types/quiz'
 import type { ParsedFileContent } from '@/services/fileParserService'
 
 const router = useRouter()
 const quizStore = useQuizStore()
 
-// 响应式数据
+// 响应式数据 - 使用 shallowRef 优化性能
 const isConnected = ref(false)
 const isGenerating = ref(false)
 const generationText = ref('')
-const generatedQuestions = ref<Question[]>([])
+const generatedQuestions = shallowRef<Question[]>([]) // 使用 shallowRef 避免深度响应
 const generationMode = ref<'single' | 'mixed'>('single')
 const totalQuestionCount = ref(0)
 const aiService = ref<'gemini' | 'ollama'>('gemini')
-const selectedModel = ref('qwen2.5:7b')
+const selectedModel = ref(appConfig.ollama.defaultModel)
 const showCountWarning = ref(false)
 const contentSource = ref<'manual' | 'file'>('manual')
-const uploadedFile = ref<ParsedFileContent | null>(null)
+const uploadedFile = shallowRef<ParsedFileContent | null>(null) // 使用 shallowRef 优化文件对象
+const errorMessage = ref('')
 
-// 单一题型表单
+// 单一题型表单（使用环境变量默认值）
 const form = ref<QuestionGenerationRequest>({
   topic: '',
-  questionType: 'single_choice' as QuestionType,
-  difficulty: 'medium' as 'easy' | 'medium' | 'hard',
-  count: 5,
+  questionType: appConfig.questionGeneration.defaultType as QuestionType,
+  difficulty: appConfig.questionGeneration.defaultDifficulty as 'easy' | 'medium' | 'hard',
+  count: appConfig.questionGeneration.defaultCount,
   language: 'zh' as 'zh' | 'en'
 })
 
-// 混合题型表单
+// 混合题型表单（使用环境变量默认值）
 const mixedForm = ref<MixedQuestionGenerationRequest>({
   topic: '',
-  difficulty: 'medium' as 'easy' | 'medium' | 'hard',
+  difficulty: appConfig.questionGeneration.defaultDifficulty as 'easy' | 'medium' | 'hard',
   language: 'zh' as 'zh' | 'en',
   questionTypes: [
     { type: 'single_choice' as QuestionType, count: 2, enabled: true },
@@ -338,7 +370,7 @@ const canGenerate = computed(() => {
   if (generationMode.value === 'single') {
     return hasContent
   } else {
-    return hasContent && mixedForm.value.questionTypes.some((config: any) => config.enabled)
+    return hasContent && mixedForm.value.questionTypes.some((config: QuestionTypeConfig) => config.enabled)
   }
 })
 
@@ -353,14 +385,7 @@ const currentTopic = computed({
   }
 })
 
-// 同步主题
-function syncTopic() {
-  if (generationMode.value === 'single') {
-    mixedForm.value.topic = form.value.topic
-  } else {
-    form.value.topic = mixedForm.value.topic
-  }
-}
+
 
 // 切换AI服务
 function switchAIService() {
@@ -434,17 +459,61 @@ function getConnectionStatusText() {
 // 检查连接状态
 async function checkConnection() {
   if (aiService.value === 'gemini') {
+    if (!isServiceAvailable.gemini()) {
+      isConnected.value = false
+      errorMessage.value = 'Gemini API Key 未设置，请在 .env 文件中配置 VITE_GEMINI_API_KEY'
+      return
+    }
     isConnected.value = await geminiService.checkConnection()
   } else {
     isConnected.value = await ollamaService.checkConnection()
   }
 }
 
-// 更新总题目数量
-function updateTotalCount() {
+// 防抖函数
+function debounce<T extends (...args: unknown[]) => unknown>(func: T, wait: number): T {
+  let timeout: ReturnType<typeof setTimeout>
+  return ((...args: unknown[]) => {
+    clearTimeout(timeout)
+    timeout = setTimeout(() => func(...args), wait)
+  }) as T
+}
+
+// 更新总题目数量（防抖优化）
+const updateTotalCount = debounce(() => {
   totalQuestionCount.value = mixedForm.value.questionTypes
-    .filter(config => config.enabled)
-    .reduce((sum, config) => sum + config.count, 0)
+    .filter((config: QuestionTypeConfig) => config.enabled)
+    .reduce((sum: number, config: QuestionTypeConfig) => sum + config.count, 0)
+}, 100)
+
+// 错误处理函数
+function handleError(error: unknown, defaultMessage: string = '操作失败') {
+  console.error('Error:', error)
+
+  let message = defaultMessage
+  if (error instanceof Error) {
+    message = error.message
+  } else if (typeof error === 'string') {
+    message = error
+  }
+
+  errorMessage.value = message
+
+  // 3秒后自动清除错误信息
+  setTimeout(() => {
+    errorMessage.value = ''
+  }, 3000)
+}
+
+
+
+// 获取当前目标题目数量
+function getCurrentTargetCount(): number {
+  if (generationMode.value === 'single') {
+    return form.value.count
+  } else {
+    return totalQuestionCount.value
+  }
 }
 
 // 生成题目
@@ -481,8 +550,7 @@ async function generateSingleTypeQuestions() {
       console.warn(`题目数量不符：期望${form.value.count}道，实际生成${questions.length}道`)
     }
   } catch (error) {
-    console.error('生成题目失败:', error)
-    alert('生成题目失败，请检查AI服务是否正常运行')
+    handleError(error, '生成题目失败，请检查AI服务是否正常运行')
   } finally {
     isGenerating.value = false
   }
@@ -492,7 +560,7 @@ async function generateSingleTypeQuestions() {
 async function generateMixedTypeQuestions() {
   if (!mixedForm.value.topic.trim()) return
 
-  const enabledTypes = mixedForm.value.questionTypes.filter(config => config.enabled)
+  const enabledTypes = mixedForm.value.questionTypes.filter((config: QuestionTypeConfig) => config.enabled)
   if (enabledTypes.length === 0) {
     alert('请至少选择一种题目类型')
     return
@@ -545,8 +613,8 @@ function createQuiz() {
   if (generationMode.value === 'single') {
     description = `关于"${currentTopic}"的${getQuestionTypeLabel(form.value.questionType)}`
   } else {
-    const enabledTypes = mixedForm.value.questionTypes.filter(config => config.enabled)
-    const typeLabels = enabledTypes.map(config =>
+    const enabledTypes = mixedForm.value.questionTypes.filter((config: QuestionTypeConfig) => config.enabled)
+    const typeLabels = enabledTypes.map((config: QuestionTypeConfig) =>
       `${config.count}道${getQuestionTypeLabel(config.type)}`
     ).join('、')
     description = `关于"${currentTopic}"的混合题型测验（${typeLabels}）`
@@ -557,7 +625,7 @@ function createQuiz() {
     title: `${currentTopic} - 测验`,
     description: description,
     questions: generatedQuestions.value,
-    totalPoints: generatedQuestions.value.reduce((sum, q) => sum + q.points, 0),
+    totalPoints: generatedQuestions.value.reduce((sum: number, q: Question) => sum + q.points, 0),
     createdAt: new Date()
   }
 
@@ -1000,6 +1068,110 @@ onMounted(() => {
   border: 1px solid #f5c6cb;
 }
 
+.error-message {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 15px 0;
+  padding: 12px 16px;
+  background: #fee;
+  border: 1px solid #fcc;
+  border-radius: 8px;
+  color: #c33;
+  font-size: 14px;
+  animation: slideIn 0.3s ease-out;
+}
+
+/* 移动端适配 */
+@media (max-width: 768px) {
+  .container {
+    padding: 10px;
+  }
+
+  .form-row {
+    flex-direction: column;
+    gap: 15px;
+  }
+
+  .form-group {
+    margin-bottom: 15px;
+  }
+
+  .content-source-selector {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .source-option {
+    padding: 12px;
+    text-align: center;
+  }
+
+  .progress-stats {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .stat-item {
+    text-align: center;
+  }
+
+  .questions-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .question-preview {
+    padding: 15px;
+  }
+
+  .model-options {
+    grid-template-columns: 1fr;
+  }
+
+  .ai-service-selector {
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+
+.error-icon {
+  font-size: 16px;
+}
+
+.close-error {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: #c33;
+  cursor: pointer;
+  font-size: 16px;
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: background-color 0.2s;
+}
+
+.close-error:hover {
+  background: rgba(204, 51, 51, 0.1);
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .status-indicator {
   width: 8px;
   height: 8px;
@@ -1041,6 +1213,91 @@ onMounted(() => {
 @keyframes spin {
   0% { transform: rotate(0deg); }
   100% { transform: rotate(360deg); }
+}
+
+/* 优化的加载动画样式 */
+.loading-container {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.loading-spinner {
+  width: 24px;
+  height: 24px;
+  border: 3px solid #f3f3f3;
+  border-top: 3px solid #007bff;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+.loading-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.loading-dots span {
+  width: 8px;
+  height: 8px;
+  background: #007bff;
+  border-radius: 50%;
+  animation: bounce 1.4s ease-in-out infinite both;
+}
+
+.loading-dots span:nth-child(1) { animation-delay: -0.32s; }
+.loading-dots span:nth-child(2) { animation-delay: -0.16s; }
+.loading-dots span:nth-child(3) { animation-delay: 0s; }
+
+@keyframes bounce {
+  0%, 80%, 100% {
+    transform: scale(0);
+  }
+  40% {
+    transform: scale(1);
+  }
+}
+
+.progress-stats {
+  display: flex;
+  gap: 20px;
+  padding: 15px;
+  background: #f8f9fa;
+  border-bottom: 1px solid #e9ecef;
+  border-radius: 8px 8px 0 0;
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: #6c757d;
+  font-weight: 500;
+}
+
+.stat-value {
+  font-size: 14px;
+  color: #495057;
+  font-weight: 600;
+}
+
+.generation-text {
+  padding: 15px;
+  max-height: 300px;
+  overflow-y: auto;
+  background: #ffffff;
+}
+
+.generation-text pre {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #495057;
 }
 
 .progress-content pre {

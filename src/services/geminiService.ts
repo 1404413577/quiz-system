@@ -1,24 +1,48 @@
 import { GoogleGenAI } from '@google/genai'
+import { appConfig, isServiceAvailable } from '@/config/env'
 
 export class GeminiService {
   private ai: GoogleGenAI
+  private model: string
 
-  constructor(apiKey: string) {
+  constructor(apiKey?: string) {
+    // 使用传入的 API Key 或环境变量中的 API Key
+    const finalApiKey = apiKey || appConfig.gemini.apiKey
+
+    if (!finalApiKey) {
+      throw new Error('Gemini API Key 未设置。请在 .env 文件中设置 VITE_GEMINI_API_KEY')
+    }
+
     this.ai = new GoogleGenAI({
-      apiKey: apiKey
+      apiKey: finalApiKey
     })
+
+    this.model = appConfig.gemini.model
+  }
+
+  // 检查服务是否可用
+  static isAvailable(): boolean {
+    return isServiceAvailable.gemini()
   }
 
   // 检查Gemini服务是否可用
   async checkConnection(): Promise<boolean> {
     try {
+      if (!isServiceAvailable.gemini()) {
+        console.warn('Gemini API Key 未设置')
+        return false
+      }
+
       const response = await this.ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: this.model,
         contents: 'Hello'
       })
       return !!response.text
     } catch (error) {
       console.error('Gemini连接失败:', error)
+      if (appConfig.app.debug) {
+        console.error('错误详情:', error)
+      }
       return false
     }
   }
@@ -26,8 +50,12 @@ export class GeminiService {
   // 发送聊天请求
   async chat(prompt: string): Promise<string> {
     try {
+      if (!isServiceAvailable.gemini()) {
+        throw new Error('Gemini API Key 未设置')
+      }
+
       const response = await this.ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: this.model,
         contents: prompt,
         config: {
           thinkingConfig: {
@@ -45,8 +73,12 @@ export class GeminiService {
   // 流式聊天请求
   async streamChat(prompt: string, onChunk: (chunk: string) => void): Promise<void> {
     try {
+      if (!isServiceAvailable.gemini()) {
+        throw new Error('Gemini API Key 未设置')
+      }
+
       const response = await this.ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: this.model,
         contents: prompt,
         config: {
           thinkingConfig: {
@@ -73,5 +105,18 @@ export class GeminiService {
   }
 }
 
-// 创建默认实例（使用您的API密钥）
-export const geminiService = new GeminiService('AIzaSyAqgE78y8_m4nQ09qHaf7xFSC0T_5ppyMU')
+// 创建默认实例（使用环境变量配置）
+export const geminiService = (() => {
+  try {
+    return new GeminiService()
+  } catch (error) {
+    console.warn('Gemini 服务初始化失败:', error)
+    // 返回一个空的服务实例，所有方法都会抛出错误
+    return {
+      checkConnection: async () => false,
+      chat: async () => { throw new Error('Gemini 服务未正确配置') },
+      generateContentStream: async () => { throw new Error('Gemini 服务未正确配置') },
+      streamChat: async () => { throw new Error('Gemini 服务未正确配置') }
+    } as unknown as GeminiService
+  }
+})()

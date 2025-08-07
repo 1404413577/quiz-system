@@ -18,6 +18,29 @@ export class QuestionService {
     return this.aiService
   }
 
+  private parseTrueFalseAnswer(lines: string[]): string {
+    const answerLine = lines.find(line =>
+      line.includes('正确答案') || line.includes('答案') || line.includes('Correct Answer')
+    )
+
+    if (!answerLine) return ''
+
+    const answerMatch = answerLine.match(/[：:]\s*(.+)/)
+    return answerMatch ? answerMatch[1].trim() : ''
+  }
+
+  private parseTextAnswer(lines: string[]): string {
+    const answerLine = lines.find(line =>
+      line.includes('正确答案') || line.includes('答案') || line.includes('参考答案') ||
+      line.includes('Correct Answer') || line.includes('Reference Answer')
+    )
+
+    if (!answerLine) return ''
+
+    const answerMatch = answerLine.match(/[：:]\s*(.+)/)
+    return answerMatch ? answerMatch[1].trim() : ''
+  }
+
   // 生成题目的提示词模板（改进版）
   private getPromptTemplate(request: QuestionGenerationRequest): string {
     const { topic, questionType, difficulty, count, language } = request
@@ -220,7 +243,7 @@ D. [选项D]
       }
     })
 
-    // 数量验证和处理
+    // 数量验证和处理（改进版）
     if (expectedCount && questions.length !== expectedCount) {
       console.warn(`题目数量不符：期望${expectedCount}道，实际解析${questions.length}道`)
 
@@ -229,8 +252,21 @@ D. [选项D]
         console.log(`截取前${expectedCount}道题目`)
         return questions.slice(0, expectedCount)
       } else if (questions.length < expectedCount) {
-        // 如果题目不足，在控制台警告（后续可以实现重新生成逻辑）
-        console.warn(`题目数量不足，建议重新生成`)
+        // 如果题目不足，记录详细信息用于调试
+        console.warn(`题目数量不足：`)
+        console.warn(`- 期望数量：${expectedCount}`)
+        console.warn(`- 实际数量：${questions.length}`)
+        console.warn(`- 缺少数量：${expectedCount - questions.length}`)
+        console.warn(`- 原始文本长度：${text.length}`)
+        console.warn(`- 清理后文本长度：${cleanedText.length}`)
+        console.warn(`- 分割块数量：${questionBlocks.length}`)
+
+        // 如果差距不大（少于期望数量的50%），仍然返回已解析的题目
+        if (questions.length >= expectedCount * 0.5) {
+          console.log(`题目数量虽然不足，但已达到期望的50%以上，继续使用`)
+        } else {
+          console.error(`题目数量严重不足，建议重新生成`)
+        }
       }
     }
 
@@ -323,11 +359,11 @@ D. [选项D]
       /^\*\*题目\s*\d+\*\*/,      // **题目1**
       /^Question\s*\d+[：:]/i,    // Question 1:
       // 新增：匹配实际的题目内容行（在**题目N**之后的行）
-      /^在.+中，.+\？$/,          // 在JavaScript中，...？
-      /^以下.+\？$/,              // 以下...？
-      /^下列.+\？$/,              // 下列...？
-      /^什么.+\？$/,              // 什么...？
-      /^哪.+\？$/                 // 哪...？
+      /^在.+中，.+？$/,          // 在JavaScript中，...？
+      /^以下.+？$/,              // 以下...？
+      /^下列.+？$/,              // 下列...？
+      /^什么.+？$/,              // 什么...？
+      /^哪.+？$/                 // 哪...？
     ]
 
     return patterns.some(pattern => pattern.test(line))
@@ -431,7 +467,7 @@ D. [选项D]
       // 根据当前部分处理行内容
       if (currentSection === 'content') {
         // 移除题目编号前缀
-        let cleanLine = line
+        const cleanLine = line
           .replace(/^\*\*题目\s*\d+\*\*\s*/, '')  // **题目1**
           .replace(/^题目\s*\d+[：:]\s*/, '')      // 题目1：
           .replace(/^\d+[.．]\s*/, '')             // 1.
@@ -462,76 +498,7 @@ D. [选项D]
     }
   }
 
-  private parseOptions(lines: string[]): Option[] {
-    const options: Option[] = []
-    const optionRegex = /^[A-F][.．]\s*(.+)/
 
-    lines.forEach(line => {
-      const match = line.match(optionRegex)
-      if (match) {
-        const optionLetter = line[0]
-        options.push({
-          id: optionLetter,
-          text: match[1].trim()
-        })
-      }
-    })
-
-    return options
-  }
-
-  private parseCorrectAnswer(lines: string[], questionType: QuestionType): string | string[] {
-    const answerLine = lines.find(line => 
-      line.includes('正确答案') || line.includes('答案') || line.includes('Correct Answer')
-    )
-    
-    if (!answerLine) return questionType === 'multiple_choice' ? [] : ''
-
-    const answerMatch = answerLine.match(/[：:]\s*([A-F,，\s]+)/)
-    if (!answerMatch) return questionType === 'multiple_choice' ? [] : ''
-
-    const answerText = answerMatch[1].trim()
-    
-    if (questionType === 'multiple_choice') {
-      return answerText.split(/[,，]/).map(a => a.trim()).filter(a => a)
-    }
-    
-    return answerText
-  }
-
-  private parseTrueFalseAnswer(lines: string[]): string {
-    const answerLine = lines.find(line => 
-      line.includes('正确答案') || line.includes('答案') || line.includes('Correct Answer')
-    )
-    
-    if (!answerLine) return ''
-
-    const answerMatch = answerLine.match(/[：:]\s*(.+)/)
-    return answerMatch ? answerMatch[1].trim() : ''
-  }
-
-  private parseTextAnswer(lines: string[]): string {
-    const answerLine = lines.find(line => 
-      line.includes('正确答案') || line.includes('答案') || line.includes('参考答案') || 
-      line.includes('Correct Answer') || line.includes('Reference Answer')
-    )
-    
-    if (!answerLine) return ''
-
-    const answerMatch = answerLine.match(/[：:]\s*(.+)/)
-    return answerMatch ? answerMatch[1].trim() : ''
-  }
-
-  private parseExplanation(lines: string[]): string {
-    const explanationLine = lines.find(line => 
-      line.includes('解析') || line.includes('说明') || line.includes('Explanation')
-    )
-    
-    if (!explanationLine) return ''
-
-    const explanationMatch = explanationLine.match(/[：:]\s*(.+)/)
-    return explanationMatch ? explanationMatch[1].trim() : ''
-  }
 
   // 生成题目
   async generateQuestions(request: QuestionGenerationRequest): Promise<Question[]> {

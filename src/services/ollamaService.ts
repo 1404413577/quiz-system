@@ -1,13 +1,26 @@
 import axios from 'axios'
-import type { OllamaResponse } from '@/types/quiz'
+import { appConfig } from '@/config/env'
 
 export class OllamaService {
   private baseUrl: string
   private model: string
+  private timeout: number
+  private availableModels: string[]
 
-  constructor(baseUrl = 'http://localhost:11434', model = 'qwen2.5:7b') {
-    this.baseUrl = baseUrl
-    this.model = model
+  constructor(baseUrl?: string, model?: string) {
+    this.baseUrl = baseUrl || appConfig.ollama.baseUrl
+    this.model = model || appConfig.ollama.defaultModel
+    this.timeout = appConfig.ollama.timeout
+    this.availableModels = appConfig.ollama.availableModels
+
+    if (appConfig.app.debug) {
+      console.log('Ollama 服务初始化:', {
+        baseUrl: this.baseUrl,
+        model: this.model,
+        timeout: this.timeout,
+        availableModels: this.availableModels
+      })
+    }
   }
 
   // 设置模型
@@ -20,13 +33,27 @@ export class OllamaService {
     return this.model
   }
 
+  // 获取配置的可用模型列表
+  getAvailableModels(): string[] {
+    return this.availableModels
+  }
+
+  // 获取超时时间
+  getTimeout(): number {
+    return this.timeout
+  }
+
   // 检查Ollama服务是否可用
   async checkConnection(): Promise<boolean> {
     try {
-      const response = await axios.get(`${this.baseUrl}/api/tags`)
+      const response = await axios.get(`${this.baseUrl}/api/tags`, {
+        timeout: this.timeout
+      })
       return response.status === 200
     } catch (error) {
-      console.error('Ollama连接失败:', error)
+      if (appConfig.app.debug) {
+        console.error('Ollama连接失败:', error)
+      }
       return false
     }
   }
@@ -34,11 +61,16 @@ export class OllamaService {
   // 获取可用模型列表
   async getModels(): Promise<string[]> {
     try {
-      const response = await axios.get(`${this.baseUrl}/api/tags`)
-      return response.data.models?.map((model: any) => model.name) || []
+      const response = await axios.get(`${this.baseUrl}/api/tags`, {
+        timeout: this.timeout
+      })
+      return response.data.models?.map((model: { name: string }) => model.name) || []
     } catch (error) {
-      console.error('获取模型列表失败:', error)
-      return []
+      if (appConfig.app.debug) {
+        console.error('获取模型列表失败:', error)
+      }
+      // 返回配置的可用模型列表作为后备
+      return this.availableModels
     }
   }
 
@@ -51,6 +83,8 @@ export class OllamaService {
         model: this.model,
         prompt: prompt,
         stream: false
+      }, {
+        timeout: this.timeout
       })
 
       if (response.data && response.data.response) {
@@ -106,8 +140,8 @@ export class OllamaService {
               if (data.response) {
                 onChunk(data.response)
               }
-            } catch (e) {
-              console.warn('解析JSON失败:', line)
+            } catch (parseError) {
+              console.warn('解析JSON失败:', line, parseError)
             }
           }
         }
@@ -119,5 +153,5 @@ export class OllamaService {
   }
 }
 
-// 创建默认实例
+// 创建默认实例（使用环境变量配置）
 export const ollamaService = new OllamaService()

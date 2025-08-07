@@ -1,4 +1,5 @@
 import mammoth from 'mammoth'
+import { appConfig } from '@/config/env'
 
 // PDF.js 将在需要时动态导入
 
@@ -27,7 +28,7 @@ export class FileParserService {
 
   // 获取支持的文件扩展名
   getSupportedExtensions(): string[] {
-    return ['.txt', '.docx', '.md']
+    return appConfig.fileUpload.supportedFileTypes
   }
 
   // 解析文件内容
@@ -137,8 +138,9 @@ export class FileParserService {
   }
 
   // 验证文件大小
-  validateFileSize(file: File, maxSizeMB: number = 10): boolean {
-    const maxSizeBytes = maxSizeMB * 1024 * 1024
+  validateFileSize(file: File, maxSizeMB?: number): boolean {
+    const maxSize = maxSizeMB || appConfig.fileUpload.maxFileSize
+    const maxSizeBytes = maxSize * 1024 * 1024
     return file.size <= maxSizeBytes
   }
 

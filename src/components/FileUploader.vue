@@ -36,8 +36,30 @@
       </div>
 
       <div v-if="isUploading" class="uploading-state">
-        <div class="loading-spinner"></div>
-        <p>正在解析文件...</p>
+        <div class="upload-progress">
+          <div class="progress-circle">
+            <svg viewBox="0 0 36 36" class="circular-chart">
+              <path class="circle-bg"
+                d="M18 2.0845
+                  a 15.9155 15.9155 0 0 1 0 31.831
+                  a 15.9155 15.9155 0 0 1 0 -31.831"
+              />
+              <path class="circle"
+                :stroke-dasharray="`${uploadProgress}, 100`"
+                d="M18 2.0845
+                  a 15.9155 15.9155 0 0 1 0 31.831
+                  a 15.9155 15.9155 0 0 1 0 -31.831"
+              />
+            </svg>
+            <div class="progress-text">{{ Math.round(uploadProgress) }}%</div>
+          </div>
+        </div>
+        <div class="upload-status">
+          <p class="status-text">{{ uploadStatusText }}</p>
+          <div class="status-details">
+            <span>{{ uploadStage }}</span>
+          </div>
+        </div>
       </div>
 
       <div v-if="uploadedFile && !isUploading" class="file-info">
@@ -115,6 +137,9 @@ const uploadedFile = ref<ParsedFileContent | null>(props.modelValue || null)
 const showPreview = ref(false)
 const errorMessage = ref('')
 const editableContent = ref('')
+const uploadProgress = ref(0)
+const uploadStatusText = ref('')
+const uploadStage = ref('')
 
 // 计算属性
 const acceptedTypes = computed(() => {
@@ -161,33 +186,98 @@ function handleFileSelect(e: Event) {
 
 async function handleFile(file: File) {
   errorMessage.value = ''
-  
+
+  // 验证文件是否存在
+  if (!file) {
+    errorMessage.value = '请选择一个文件'
+    return
+  }
+
   // 验证文件类型
   if (!fileParserService.isSupportedFile(file)) {
-    errorMessage.value = `不支持的文件类型。支持的格式：${supportedFormats.value}`
+    errorMessage.value = `不支持的文件类型：${file.type || '未知'}。支持的格式：${supportedFormats.value}`
     return
   }
-  
+
   // 验证文件大小
   if (!fileParserService.validateFileSize(file)) {
-    errorMessage.value = '文件大小超过10MB限制'
+    errorMessage.value = `文件大小超过10MB限制（当前：${formatFileSize(file.size)}）`
     return
   }
-  
+
+  // 验证文件内容不为空
+  if (file.size === 0) {
+    errorMessage.value = '文件内容为空，请选择有内容的文件'
+    return
+  }
+
   isUploading.value = true
-  
+  uploadProgress.value = 0
+  uploadStatusText.value = '正在解析文件...'
+  uploadStage.value = '准备中'
+
   try {
+    // 模拟进度更新
+    uploadStage.value = '读取文件'
+    uploadProgress.value = 20
+    await new Promise(resolve => setTimeout(resolve, 200))
+
+    uploadStage.value = '解析内容'
+    uploadProgress.value = 50
+
     const parsedContent = await fileParserService.parseFile(file)
+
+    uploadProgress.value = 80
+    uploadStage.value = '验证内容'
+    await new Promise(resolve => setTimeout(resolve, 100))
+
+    // 验证解析后的内容
+    if (!parsedContent.content || parsedContent.content.trim().length === 0) {
+      throw new Error('文件内容为空或无法解析')
+    }
+
+    // 验证内容长度
+    if (parsedContent.content.length < 10) {
+      throw new Error('文件内容过短，无法生成有效的题目')
+    }
+
+    uploadProgress.value = 100
+    uploadStage.value = '完成'
+    uploadStatusText.value = '文件解析成功！'
+
+    // 短暂显示完成状态
+    await new Promise(resolve => setTimeout(resolve, 300))
+
     uploadedFile.value = parsedContent
     editableContent.value = parsedContent.content
     showPreview.value = true
-    
+
     emit('update:modelValue', parsedContent)
     emit('file-uploaded', parsedContent)
+
+    // 显示成功消息
+    console.log(`文件解析成功：${parsedContent.fileName}（${parsedContent.wordCount} 字）`)
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '文件解析失败'
+    console.error('文件处理失败:', error)
+
+    let message = '文件解析失败'
+    if (error instanceof Error) {
+      message = error.message
+    } else if (typeof error === 'string') {
+      message = error
+    }
+
+    errorMessage.value = message
+
+    // 清理状态
+    uploadedFile.value = null
+    editableContent.value = ''
+    showPreview.value = false
   } finally {
     isUploading.value = false
+    uploadProgress.value = 0
+    uploadStatusText.value = ''
+    uploadStage.value = ''
   }
 }
 
@@ -316,7 +406,64 @@ function getFileTypeLabel(type: string): string {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 15px;
+  gap: 20px;
+  padding: 20px;
+}
+
+.upload-progress {
+  position: relative;
+}
+
+.progress-circle {
+  position: relative;
+  width: 80px;
+  height: 80px;
+}
+
+.circular-chart {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.circle-bg {
+  fill: none;
+  stroke: #e9ecef;
+  stroke-width: 3;
+}
+
+.circle {
+  fill: none;
+  stroke: #28a745;
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.3s ease;
+}
+
+.progress-text {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 14px;
+  font-weight: 600;
+  color: #495057;
+}
+
+.upload-status {
+  text-align: center;
+}
+
+.status-text {
+  margin: 0 0 8px 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #495057;
+}
+
+.status-details {
+  font-size: 14px;
+  color: #6c757d;
 }
 
 .loading-spinner {
