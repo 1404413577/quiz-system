@@ -1,0 +1,14 @@
+services:
+  quiz-system:
+    build:
+      context: .
+      args:
+        REPO_OWNER: 1404413577
+        REPO_NAME: quiz-system
+        BRANCH: master
+        NPM_REGISTRY: https://registry.npmmirror.com
+    image: quiz-system:latest
+    container_name: quiz-system
+    ports:
+      - "8081:80"
+    restart: unless-stopped

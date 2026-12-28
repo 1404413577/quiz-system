@@ -44,7 +44,30 @@ git commit -m "build: update GitHub Pages"
 git push
 ```
 
-`scripts/build-pages.mjs` 会以 `/quiz-system/` 为 base 构建到 `docs/`，并复制 `index.html` 为 `404.html` 以及 `quizzes/`、`generator/`、`about/` 路由入口，保证直接访问子路由也能正常打开。
+`scripts/build-pages.mjs` 会以 `/quiz-system/` 为 base 构建到 `docs/`，并复制 `index.html` 为 `404.html` 以及 `quizzes/`、`generator/`、`about/` 路由入口，保证直接访问子路由也能正常打开；同时生成 `.nojekyll`，避免 GitHub Pages 的 Jekyll 忽略下划线开头的构建产物。
+
+## 使用 Docker 部署（从 GitHub 拉取源码）
+
+`Dockerfile` 会在构建阶段从 GitHub 下载仓库源码（默认 `master` 分支），执行 `npm ci && npm run build`，再由 nginx 提供静态站点并支持 SPA 路由回退：
+
+```bash
+docker compose up -d --build
+```
+
+启动后访问 `http://127.0.0.1:8081`。默认端口为 `8081`，可在 `docker-compose.yml` 中修改。
+
+也可以通过构建参数指定其他仓库或分支：
+
+```bash
+docker build \
+  --build-arg REPO_OWNER=1404413577 \
+  --build-arg REPO_NAME=quiz-system \
+  --build-arg BRANCH=master \
+  -t quiz-system:latest .
+docker run -d --name quiz-system -p 8081:80 quiz-system:latest
+```
+
+> 说明：Docker 构建默认使用 `https://registry.npmmirror.com` 安装依赖，可通过 `NPM_REGISTRY` 构建参数覆盖为其他 npm 镜像源。
 
 ## AI 配置
 
