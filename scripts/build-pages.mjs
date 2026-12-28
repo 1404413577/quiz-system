@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process'
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,6 +12,7 @@ execSync(`npx vite build --base=${base} --outDir docs`, { cwd: root, stdio: 'inh
 const routes = ['quizzes', 'generator', 'about']
 const indexFile = resolve(outDir, 'index.html')
 copyFileSync(indexFile, resolve(outDir, '404.html'))
+writeFileSync(resolve(outDir, '.nojekyll'), '')
 
 for (const route of routes) {
   const target = resolve(outDir, route, 'index.html')
