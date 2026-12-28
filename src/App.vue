@@ -1,177 +1,85 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
+import { useQuizStore } from '@/stores/quiz'
+
+const store = useQuizStore()
+
+onMounted(() => {
+  store.load()
+})
 </script>
 
 <template>
-  <div class="app">
-    <header class="app-header">
-      <div class="header-content">
-        <div class="logo-section">
-          <h1 class="app-title">
-            <RouterLink to="/">🧠 智能测验系统</RouterLink>
-          </h1>
-          <p class="app-subtitle">基于AI的在线测验平台</p>
-        </div>
+  <div class="app-shell">
+    <div class="aurora-bg" aria-hidden="true">
+      <span class="blob blob-1"></span>
+      <span class="blob blob-2"></span>
+      <span class="blob blob-3"></span>
+      <span class="blob blob-4"></span>
+    </div>
 
-        <nav class="main-nav">
-          <RouterLink to="/" class="nav-link">首页</RouterLink>
-          <RouterLink to="/quizzes" class="nav-link">我的测验</RouterLink>
-          <RouterLink to="/generator" class="nav-link">创建测验</RouterLink>
-          <RouterLink to="/about" class="nav-link">关于</RouterLink>
+    <header class="site-header">
+      <div class="container header-inner">
+        <RouterLink to="/" class="brand" aria-label="智能测验系统首页">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M9 10h14M9 16h9M9 22h11" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+              <circle cx="23" cy="22" r="4.2" fill="#c8f56a" />
+              <path d="m21 22 1.5 1.5 2.8-3" stroke="#06101f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>智能测验系统</strong>
+            <span>AI Quiz Studio</span>
+          </span>
+        </RouterLink>
+
+        <nav class="nav" aria-label="主导航">
+          <RouterLink to="/" class="nav-link" exact-active-class="is-active">首页</RouterLink>
+          <RouterLink to="/quizzes" class="nav-link" active-class="is-active">我的测验</RouterLink>
+          <RouterLink to="/generator" class="nav-link" active-class="is-active">创建测验</RouterLink>
+          <RouterLink to="/about" class="nav-link" active-class="is-active">关于</RouterLink>
         </nav>
+
+        <div class="header-actions">
+          <span class="pill header-pill">
+            <span class="status-dot"></span>
+            本地保存
+          </span>
+        </div>
       </div>
     </header>
 
-    <main class="app-main">
-      <RouterView />
+    <main class="site-main">
+      <RouterView v-slot="{ Component }">
+        <Transition name="page" mode="out-in">
+          <component :is="Component" />
+        </Transition>
+      </RouterView>
     </main>
 
-    <footer class="app-footer">
-      <div class="footer-content">
-        <p>&copy; 2024 智能测验系统. 基于 Vue 3 + Ollama 构建</p>
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <span class="brand-mark small" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M9 10h14M9 16h9M9 22h11" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+              <circle cx="23" cy="22" r="4.2" fill="#c8f56a" />
+              <path d="m21 22 1.5 1.5 2.8-3" stroke="#06101f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <div>
+            <strong>智能测验系统</strong>
+            <p>内置题库 · AI 出题 · 自动评分 · 本地保存</p>
+          </div>
+        </div>
+        <div class="footer-links">
+          <RouterLink to="/generator">创建测验</RouterLink>
+          <RouterLink to="/quizzes">我的测验</RouterLink>
+          <RouterLink to="/about">关于与隐私</RouterLink>
+        </div>
       </div>
     </footer>
   </div>
 </template>
-
-<style scoped>
-.app {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.app-header {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-  position: sticky;
-  top: 0;
-  z-index: 100;
-}
-
-.header-content {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 20px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 70px;
-}
-
-.logo-section {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.app-title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-}
-
-.app-title a {
-  color: white;
-  text-decoration: none;
-  transition: opacity 0.3s;
-}
-
-.app-title a:hover {
-  opacity: 0.9;
-}
-
-.app-subtitle {
-  margin: 0;
-  font-size: 14px;
-  opacity: 0.9;
-}
-
-.main-nav {
-  display: flex;
-  gap: 30px;
-  align-items: center;
-}
-
-.nav-link {
-  color: white;
-  text-decoration: none;
-  font-size: 16px;
-  font-weight: 500;
-  padding: 8px 16px;
-  border-radius: 6px;
-  transition: all 0.3s;
-  position: relative;
-}
-
-.nav-link:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.nav-link.router-link-active {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.app-main {
-  flex: 1;
-  background: #f8f9fa;
-}
-
-.app-footer {
-  background: #2c3e50;
-  color: white;
-  padding: 20px 0;
-  text-align: center;
-}
-
-.footer-content {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 20px;
-}
-
-.footer-content p {
-  margin: 0;
-  font-size: 14px;
-  opacity: 0.8;
-}
-
-@media (max-width: 768px) {
-  .header-content {
-    flex-direction: column;
-    gap: 15px;
-    padding: 15px 20px;
-  }
-
-  .logo-section {
-    text-align: center;
-  }
-
-  .main-nav {
-    gap: 20px;
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-
-  .nav-link {
-    font-size: 14px;
-    padding: 6px 12px;
-  }
-}
-
-@media (max-width: 480px) {
-  .app-title {
-    font-size: 20px;
-  }
-
-  .main-nav {
-    gap: 15px;
-  }
-
-  .nav-link {
-    font-size: 13px;
-    padding: 5px 10px;
-  }
-}
-</style>

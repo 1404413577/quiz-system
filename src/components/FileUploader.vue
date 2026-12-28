@@ -1,597 +1,268 @@
-<template>
-  <div class="file-uploader">
-    <div class="upload-header">
-      <h4>📁 文件导入</h4>
-      <p>上传文档文件，基于内容生成测验题目</p>
-    </div>
-
-    <!-- 文件上传区域 -->
-    <div 
-      class="upload-area"
-      :class="{ 
-        'drag-over': isDragOver,
-        'has-file': uploadedFile,
-        'uploading': isUploading
-      }"
-      @drop="handleDrop"
-      @dragover="handleDragOver"
-      @dragleave="handleDragLeave"
-      @click="triggerFileInput"
-    >
-      <input
-        ref="fileInput"
-        type="file"
-        :accept="acceptedTypes"
-        @change="handleFileSelect"
-        style="display: none"
-      />
-
-      <div v-if="!uploadedFile && !isUploading" class="upload-prompt">
-        <div class="upload-icon">📄</div>
-        <div class="upload-text">
-          <p><strong>点击选择文件</strong> 或 <strong>拖拽文件到此处</strong></p>
-          <p class="upload-hint">支持格式：{{ supportedFormats }}</p>
-          <p class="upload-hint">最大文件大小：10MB</p>
-        </div>
-      </div>
-
-      <div v-if="isUploading" class="uploading-state">
-        <div class="upload-progress">
-          <div class="progress-circle">
-            <svg viewBox="0 0 36 36" class="circular-chart">
-              <path class="circle-bg"
-                d="M18 2.0845
-                  a 15.9155 15.9155 0 0 1 0 31.831
-                  a 15.9155 15.9155 0 0 1 0 -31.831"
-              />
-              <path class="circle"
-                :stroke-dasharray="`${uploadProgress}, 100`"
-                d="M18 2.0845
-                  a 15.9155 15.9155 0 0 1 0 31.831
-                  a 15.9155 15.9155 0 0 1 0 -31.831"
-              />
-            </svg>
-            <div class="progress-text">{{ Math.round(uploadProgress) }}%</div>
-          </div>
-        </div>
-        <div class="upload-status">
-          <p class="status-text">{{ uploadStatusText }}</p>
-          <div class="status-details">
-            <span>{{ uploadStage }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="uploadedFile && !isUploading" class="file-info">
-        <div class="file-details">
-          <div class="file-icon">📄</div>
-          <div class="file-meta">
-            <h5>{{ uploadedFile.fileName }}</h5>
-            <p>{{ formatFileSize(uploadedFile.fileSize) }} • {{ uploadedFile.wordCount }} 字</p>
-            <p class="file-type">{{ getFileTypeLabel(uploadedFile.fileType) }}</p>
-          </div>
-          <button @click="removeFile" class="remove-btn" title="移除文件">
-            ✕
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 文件内容预览 -->
-    <div v-if="uploadedFile && showPreview" class="content-preview">
-      <div class="preview-header">
-        <h5>📖 内容预览</h5>
-        <button @click="togglePreview" class="toggle-btn">
-          {{ showPreview ? '收起' : '展开' }}
-        </button>
-      </div>
-      <div class="preview-content">
-        <div class="content-summary">
-          <strong>内容摘要：</strong>
-          <p>{{ uploadedFile.summary }}</p>
-        </div>
-        <div class="content-full">
-          <strong>完整内容：</strong>
-          <textarea 
-            v-model="editableContent"
-            class="content-textarea"
-            placeholder="文件内容将显示在这里..."
-            @input="updateContent"
-          ></textarea>
-        </div>
-      </div>
-    </div>
-
-    <!-- 错误提示 -->
-    <div v-if="errorMessage" class="error-message">
-      ⚠️ {{ errorMessage }}
-    </div>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { fileParserService, type ParsedFileContent } from '@/services/fileParserService'
+import { ref } from 'vue'
+import { fileParserService } from '@/services/fileParserService'
+import type { UploadedFile } from '@/types/quiz'
 
-// Props
-interface Props {
-  modelValue?: ParsedFileContent | null
-}
+const props = defineProps<{ modelValue: UploadedFile | null }>()
+const emit = defineEmits<{ 'update:modelValue': [value: UploadedFile | null] }>()
 
-// Emits
-interface Emits {
-  (e: 'update:modelValue', value: ParsedFileContent | null): void
-  (e: 'file-uploaded', file: ParsedFileContent): void
-  (e: 'file-removed'): void
-  (e: 'content-updated', content: string): void
-}
-
-const props = defineProps<Props>()
-const emit = defineEmits<Emits>()
-
-// 响应式数据
-const fileInput = ref<HTMLInputElement>()
-const isDragOver = ref(false)
-const isUploading = ref(false)
-const uploadedFile = ref<ParsedFileContent | null>(props.modelValue || null)
-const showPreview = ref(false)
-const errorMessage = ref('')
-const editableContent = ref('')
-const uploadProgress = ref(0)
-const uploadStatusText = ref('')
-const uploadStage = ref('')
-
-// 计算属性
-const acceptedTypes = computed(() => {
-  return fileParserService.getSupportedExtensions().join(',')
-})
-
-const supportedFormats = computed(() => {
-  return fileParserService.getSupportedExtensions().join(', ')
-})
-
-// 方法
-function triggerFileInput() {
-  if (!isUploading.value) {
-    fileInput.value?.click()
-  }
-}
-
-function handleDragOver(e: DragEvent) {
-  e.preventDefault()
-  isDragOver.value = true
-}
-
-function handleDragLeave() {
-  isDragOver.value = false
-}
-
-function handleDrop(e: DragEvent) {
-  e.preventDefault()
-  isDragOver.value = false
-  
-  const files = e.dataTransfer?.files
-  if (files && files.length > 0) {
-    handleFile(files[0])
-  }
-}
-
-function handleFileSelect(e: Event) {
-  const target = e.target as HTMLInputElement
-  const files = target.files
-  if (files && files.length > 0) {
-    handleFile(files[0])
-  }
-}
+const inputRef = ref<HTMLInputElement | null>(null)
+const dragging = ref(false)
+const parsing = ref(false)
+const error = ref('')
 
 async function handleFile(file: File) {
-  errorMessage.value = ''
-
-  // 验证文件是否存在
-  if (!file) {
-    errorMessage.value = '请选择一个文件'
-    return
-  }
-
-  // 验证文件类型
+  error.value = ''
   if (!fileParserService.isSupportedFile(file)) {
-    errorMessage.value = `不支持的文件类型：${file.type || '未知'}。支持的格式：${supportedFormats.value}`
+    error.value = `不支持的文件类型，请上传 ${fileParserService.getSupportedExtensions().join(' / ')} 文件`
     return
   }
-
-  // 验证文件大小
   if (!fileParserService.validateFileSize(file)) {
-    errorMessage.value = `文件大小超过10MB限制（当前：${formatFileSize(file.size)}）`
+    error.value = '文件过大，请上传 10MB 以内的文件'
     return
   }
 
-  // 验证文件内容不为空
-  if (file.size === 0) {
-    errorMessage.value = '文件内容为空，请选择有内容的文件'
-    return
-  }
-
-  isUploading.value = true
-  uploadProgress.value = 0
-  uploadStatusText.value = '正在解析文件...'
-  uploadStage.value = '准备中'
-
+  parsing.value = true
   try {
-    // 模拟进度更新
-    uploadStage.value = '读取文件'
-    uploadProgress.value = 20
-    await new Promise(resolve => setTimeout(resolve, 200))
-
-    uploadStage.value = '解析内容'
-    uploadProgress.value = 50
-
-    const parsedContent = await fileParserService.parseFile(file)
-
-    uploadProgress.value = 80
-    uploadStage.value = '验证内容'
-    await new Promise(resolve => setTimeout(resolve, 100))
-
-    // 验证解析后的内容
-    if (!parsedContent.content || parsedContent.content.trim().length === 0) {
-      throw new Error('文件内容为空或无法解析')
-    }
-
-    // 验证内容长度
-    if (parsedContent.content.length < 10) {
-      throw new Error('文件内容过短，无法生成有效的题目')
-    }
-
-    uploadProgress.value = 100
-    uploadStage.value = '完成'
-    uploadStatusText.value = '文件解析成功！'
-
-    // 短暂显示完成状态
-    await new Promise(resolve => setTimeout(resolve, 300))
-
-    uploadedFile.value = parsedContent
-    editableContent.value = parsedContent.content
-    showPreview.value = true
-
-    emit('update:modelValue', parsedContent)
-    emit('file-uploaded', parsedContent)
-
-    // 显示成功消息
-    console.log(`文件解析成功：${parsedContent.fileName}（${parsedContent.wordCount} 字）`)
-  } catch (error) {
-    console.error('文件处理失败:', error)
-
-    let message = '文件解析失败'
-    if (error instanceof Error) {
-      message = error.message
-    } else if (typeof error === 'string') {
-      message = error
-    }
-
-    errorMessage.value = message
-
-    // 清理状态
-    uploadedFile.value = null
-    editableContent.value = ''
-    showPreview.value = false
+    const parsed = await fileParserService.parseFile(file)
+    emit('update:modelValue', {
+      fileName: parsed.fileName,
+      content: parsed.content,
+      wordCount: parsed.wordCount,
+      fileSize: parsed.fileSize,
+    })
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '文件解析失败'
   } finally {
-    isUploading.value = false
-    uploadProgress.value = 0
-    uploadStatusText.value = ''
-    uploadStage.value = ''
+    parsing.value = false
   }
+}
+
+function openPicker() {
+  inputRef.value?.click()
+}
+
+function onInputChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (file) void handleFile(file)
+  input.value = ''
+}
+
+function onDrop(event: DragEvent) {
+  dragging.value = false
+  const file = event.dataTransfer?.files?.[0]
+  if (file) void handleFile(file)
 }
 
 function removeFile() {
-  uploadedFile.value = null
-  editableContent.value = ''
-  showPreview.value = false
-  errorMessage.value = ''
-  
-  if (fileInput.value) {
-    fileInput.value.value = ''
-  }
-  
+  error.value = ''
   emit('update:modelValue', null)
-  emit('file-removed')
 }
 
-function togglePreview() {
-  showPreview.value = !showPreview.value
-}
-
-function updateContent() {
-  if (uploadedFile.value) {
-    uploadedFile.value.content = editableContent.value
-    uploadedFile.value.wordCount = countWords(editableContent.value)
-    emit('content-updated', editableContent.value)
-  }
-}
-
-// 本地字数统计方法
-function countWords(content: string): number {
-  const chineseChars = (content.match(/[\u4e00-\u9fa5]/g) || []).length
-  const englishWords = (content.match(/[a-zA-Z]+/g) || []).length
-  return chineseChars + englishWords
-}
-
-function formatFileSize(bytes: number): string {
-  return fileParserService.formatFileSize(bytes)
-}
-
-function getFileTypeLabel(type: string): string {
-  const labels: Record<string, string> = {
-    'txt': '文本文件',
-    'md': 'Markdown文件',
-    'docx': 'Word文档',
-    'pdf': 'PDF文档'
-  }
-  return labels[type] || type.toUpperCase()
+function updateContent(event: Event) {
+  if (!props.modelValue) return
+  emit('update:modelValue', {
+    ...props.modelValue,
+    content: (event.target as HTMLTextAreaElement).value,
+  })
 }
 </script>
 
+<template>
+  <div class="uploader">
+    <input
+      ref="inputRef"
+      class="sr-only"
+      type="file"
+      accept=".txt,.md,.docx"
+      @change="onInputChange"
+    />
+
+    <div
+      v-if="!modelValue"
+      class="drop-zone"
+      :class="{ dragging, parsing }"
+      role="button"
+      tabindex="0"
+      @click="openPicker"
+      @keydown.enter.prevent="openPicker"
+      @keydown.space.prevent="openPicker"
+      @dragover.prevent="dragging = true"
+      @dragleave.prevent="dragging = false"
+      @drop.prevent="onDrop"
+    >
+      <span class="drop-icon" aria-hidden="true">
+        <span v-if="parsing" class="spinner spinner-dark"></span>
+        <span v-else>⇪</span>
+      </span>
+      <strong>{{ parsing ? '正在解析文件…' : '点击选择或拖拽文件到这里' }}</strong>
+      <p>支持 .txt / .md / .docx，单个文件不超过 10MB</p>
+    </div>
+
+    <div v-else class="file-card">
+      <div class="file-head">
+        <div class="file-info">
+          <span class="file-icon" aria-hidden="true">DOC</span>
+          <div>
+            <strong>{{ modelValue.fileName }}</strong>
+            <p>
+              {{ fileParserService.formatFileSize(modelValue.fileSize) }} ·
+              {{ modelValue.wordCount }} 字
+            </p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" @click="removeFile">移除</button>
+      </div>
+      <div class="field">
+        <label class="form-label" for="file-content">解析内容（可编辑）</label>
+        <textarea
+          id="file-content"
+          class="textarea file-textarea"
+          :value="modelValue.content"
+          placeholder="文件解析后的文本内容"
+          @input="updateContent"
+        ></textarea>
+        <p class="form-hint">AI 将基于以上内容出题，你可以先删改不需要的部分。</p>
+      </div>
+    </div>
+
+    <p v-if="error" class="upload-error" role="alert">{{ error }}</p>
+  </div>
+</template>
+
 <style scoped>
-.file-uploader {
-  margin-bottom: 20px;
+.uploader {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.upload-header {
-  margin-bottom: 15px;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-.upload-header h4 {
-  margin: 0 0 5px 0;
-  color: #2c3e50;
-  font-size: 18px;
-}
-
-.upload-header p {
-  margin: 0;
-  color: #7f8c8d;
-  font-size: 14px;
-}
-
-.upload-area {
-  border: 2px dashed #bdc3c7;
-  border-radius: 10px;
-  padding: 30px;
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 30px 20px;
+  border-radius: 20px;
+  border: 1.5px dashed rgba(12, 22, 51, 0.2);
+  background: rgba(255, 255, 255, 0.55);
   text-align: center;
   cursor: pointer;
-  transition: all 0.3s;
-  background: #f8f9fa;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
 }
 
-.upload-area:hover {
-  border-color: #3498db;
-  background: #ecf0f1;
+.drop-zone:hover,
+.drop-zone.dragging {
+  border-color: var(--accent);
+  background: rgba(0, 184, 169, 0.07);
 }
 
-.upload-area.drag-over {
-  border-color: #3498db;
-  background: #e3f2fd;
+.drop-zone.dragging {
+  transform: scale(1.01);
 }
 
-.upload-area.has-file {
-  border-color: #27ae60;
-  background: #e8f5e8;
+.drop-zone.parsing {
+  pointer-events: none;
+  opacity: 0.8;
 }
 
-.upload-area.uploading {
-  border-color: #f39c12;
-  background: #fef9e7;
-  cursor: not-allowed;
+.drop-icon {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  font-size: 22px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  margin-bottom: 4px;
 }
 
-.upload-prompt {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 15px;
+.drop-zone strong {
+  font-size: 14px;
+  font-weight: 800;
 }
 
-.upload-icon {
-  font-size: 48px;
-  opacity: 0.6;
-}
-
-.upload-text p {
-  margin: 5px 0;
-}
-
-.upload-hint {
+.drop-zone p {
   font-size: 12px;
-  color: #95a5a6;
+  color: var(--muted);
 }
 
-.uploading-state {
+.file-card {
   display: flex;
   flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid var(--line);
+}
+
+.file-head {
+  display: flex;
   align-items: center;
-  gap: 20px;
-  padding: 20px;
-}
-
-.upload-progress {
-  position: relative;
-}
-
-.progress-circle {
-  position: relative;
-  width: 80px;
-  height: 80px;
-}
-
-.circular-chart {
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-
-.circle-bg {
-  fill: none;
-  stroke: #e9ecef;
-  stroke-width: 3;
-}
-
-.circle {
-  fill: none;
-  stroke: #28a745;
-  stroke-width: 3;
-  stroke-linecap: round;
-  transition: stroke-dasharray 0.3s ease;
-}
-
-.progress-text {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 14px;
-  font-weight: 600;
-  color: #495057;
-}
-
-.upload-status {
-  text-align: center;
-}
-
-.status-text {
-  margin: 0 0 8px 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: #495057;
-}
-
-.status-details {
-  font-size: 14px;
-  color: #6c757d;
-}
-
-.loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 4px solid #f3f3f3;
-  border-top: 4px solid #3498db;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .file-info {
-  text-align: left;
-}
-
-.file-details {
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .file-icon {
-  font-size: 32px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #3555c9;
+  background: var(--blue-soft);
+  flex-shrink: 0;
 }
 
-.file-meta h5 {
-  margin: 0 0 5px 0;
-  color: #2c3e50;
-}
-
-.file-meta p {
-  margin: 2px 0;
-  font-size: 14px;
-  color: #7f8c8d;
-}
-
-.file-type {
-  color: #27ae60;
-  font-weight: 600;
-}
-
-.remove-btn {
-  margin-left: auto;
-  background: #e74c3c;
-  color: white;
-  border: none;
-  border-radius: 50%;
-  width: 30px;
-  height: 30px;
-  cursor: pointer;
-  font-size: 16px;
-  transition: background 0.3s;
-}
-
-.remove-btn:hover {
-  background: #c0392b;
-}
-
-.content-preview {
-  margin-top: 20px;
-  border: 1px solid #e9ecef;
-  border-radius: 8px;
+.file-info strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 800;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.preview-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 15px;
-  background: #f8f9fa;
-  border-bottom: 1px solid #e9ecef;
-}
-
-.preview-header h5 {
-  margin: 0;
-  color: #2c3e50;
-}
-
-.toggle-btn {
-  background: #3498db;
-  color: white;
-  border: none;
-  padding: 5px 10px;
-  border-radius: 4px;
-  cursor: pointer;
+.file-info p {
   font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
 }
 
-.preview-content {
-  padding: 15px;
+.file-textarea {
+  min-height: 150px;
+  font-size: 13px;
 }
 
-.content-summary {
-  margin-bottom: 20px;
-}
-
-.content-summary p {
-  margin: 5px 0;
-  padding: 10px;
-  background: #f8f9fa;
-  border-radius: 4px;
-  font-style: italic;
-}
-
-.content-textarea {
-  width: 100%;
-  min-height: 200px;
-  padding: 10px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  font-family: monospace;
-  font-size: 14px;
-  resize: vertical;
-}
-
-.error-message {
-  margin-top: 10px;
-  padding: 10px;
-  background: #f8d7da;
-  color: #721c24;
-  border: 1px solid #f5c6cb;
-  border-radius: 4px;
-  font-size: 14px;
+.upload-error {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger);
 }
 </style>

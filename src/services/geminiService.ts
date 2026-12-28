@@ -1,122 +1,46 @@
 import { GoogleGenAI } from '@google/genai'
-import { appConfig, isServiceAvailable } from '@/config/env'
+import type { AIConfig } from '@/types/quiz'
 
 export class GeminiService {
-  private ai: GoogleGenAI
-  private model: string
+  constructor(private readonly config: AIConfig) {}
 
-  constructor(apiKey?: string) {
-    // 使用传入的 API Key 或环境变量中的 API Key
-    const finalApiKey = apiKey || appConfig.gemini.apiKey
+  isAvailable(): boolean {
+    return Boolean(this.config.geminiApiKey.trim())
+  }
 
-    if (!finalApiKey) {
-      throw new Error('Gemini API Key 未设置。请在 .env 文件中设置 VITE_GEMINI_API_KEY')
+  async generateJson(prompt: string): Promise<string> {
+    if (!this.isAvailable()) {
+      throw new Error('请先在 AI 配置中填写 Gemini API Key')
     }
 
-    this.ai = new GoogleGenAI({
-      apiKey: finalApiKey
-    })
+    const ai = new GoogleGenAI({ apiKey: this.config.geminiApiKey.trim() })
+    const model = this.config.geminiModel.trim() || 'gemini-2.0-flash'
 
-    this.model = appConfig.gemini.model
-  }
-
-  // 检查服务是否可用
-  static isAvailable(): boolean {
-    return isServiceAvailable.gemini()
-  }
-
-  // 检查Gemini服务是否可用
-  async checkConnection(): Promise<boolean> {
     try {
-      if (!isServiceAvailable.gemini()) {
-        console.warn('Gemini API Key 未设置')
-        return false
-      }
-
-      const response = await this.ai.models.generateContent({
-        model: this.model,
-        contents: 'Hello'
-      })
-      return !!response.text
-    } catch (error) {
-      console.error('Gemini连接失败:', error)
-      if (appConfig.app.debug) {
-        console.error('错误详情:', error)
-      }
-      return false
-    }
-  }
-
-  // 发送聊天请求
-  async chat(prompt: string): Promise<string> {
-    try {
-      if (!isServiceAvailable.gemini()) {
-        throw new Error('Gemini API Key 未设置')
-      }
-
-      const response = await this.ai.models.generateContent({
-        model: this.model,
+      const response = await ai.models.generateContent({
+        model,
         contents: prompt,
         config: {
-          thinkingConfig: {
-            thinkingBudget: 0 // 禁用思考功能以提高速度
-          }
-        }
-      })
-      return response.text || ''
-    } catch (error) {
-      console.error('Gemini聊天请求失败:', error)
-      throw new Error('无法连接到Gemini服务，请检查API密钥是否正确')
-    }
-  }
-
-  // 流式聊天请求
-  async streamChat(prompt: string, onChunk: (chunk: string) => void): Promise<void> {
-    try {
-      if (!isServiceAvailable.gemini()) {
-        throw new Error('Gemini API Key 未设置')
-      }
-
-      const response = await this.ai.models.generateContent({
-        model: this.model,
-        contents: prompt,
-        config: {
-          thinkingConfig: {
-            thinkingBudget: 0 // 禁用思考功能以提高速度
-          }
-        }
+          responseMimeType: 'application/json',
+        },
       })
 
-      // 新的 SDK 不支持流式响应，所以我们模拟流式效果
-      const text = response.text || ''
-      const words = text.split(' ')
-      let currentText = ''
-
-      for (const word of words) {
-        currentText += (currentText ? ' ' : '') + word
-        onChunk(currentText)
-        // 添加小延迟来模拟流式效果
-        await new Promise(resolve => setTimeout(resolve, 50))
+      const text = response.text?.trim()
+      if (!text) {
+        throw new Error('Gemini 返回了空内容')
       }
+      return text
     } catch (error) {
-      console.error('Gemini流式聊天请求失败:', error)
-      throw new Error('无法连接到Gemini服务')
+      if (error instanceof Error) {
+        if (error.message.includes('API key') || error.message.includes('API_KEY')) {
+          throw new Error('Gemini API Key 无效，请检查后重试')
+        }
+        if (error.message.includes('not found') || error.message.includes('404')) {
+          throw new Error(`模型 ${model} 不可用，请更换模型名称`)
+        }
+        throw new Error(`Gemini 请求失败：${error.message}`)
+      }
+      throw new Error('Gemini 请求失败，请检查网络或 API 配置')
     }
   }
 }
-
-// 创建默认实例（使用环境变量配置）
-export const geminiService = (() => {
-  try {
-    return new GeminiService()
-  } catch (error) {
-    console.warn('Gemini 服务初始化失败:', error)
-    // 返回一个空的服务实例，所有方法都会抛出错误
-    return {
-      checkConnection: async () => false,
-      chat: async () => { throw new Error('Gemini 服务未正确配置') },
-      generateContentStream: async () => { throw new Error('Gemini 服务未正确配置') },
-      streamChat: async () => { throw new Error('Gemini 服务未正确配置') }
-    } as unknown as GeminiService
-  }
-})()
